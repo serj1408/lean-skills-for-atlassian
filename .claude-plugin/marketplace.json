@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "lean-skills-for-atlassian",
+  "description": "Community marketplace for token-lean Jira and Confluence skills built on the Teamwork Graph CLI. Not affiliated with Atlassian.",
+  "owner": {
+    "name": "Sergey Abramov",
+    "url": "https://github.com/serj1408"
+  },
+  "plugins": [
+    {
+      "name": "lean-skills-for-atlassian",
+      "description": "Token-lean Jira and Confluence skills for the Teamwork Graph CLI (twg). Not affiliated with Atlassian.",
+      "source": "./",
+      "category": "productivity",
+      "author": {
+        "name": "Sergey Abramov"
+      }
+    }
+  ]
+}
