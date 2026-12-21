@@ -21,9 +21,9 @@ permissions, Jira administration, duplicates) to the official `twg` skills.
 - `twg` installed and signed in. Atlassian's installer is described at
   https://developer.atlassian.com/cloud/twg-cli/ and the official plugin is at
   https://github.com/atlassian-labs/twg-plugins.
-- The official `twg` skills, installed with `twg skills install --yes`. These
-  skills build on the root `twg` skill and hand off to `twg-jira` and
-  `twg-confluence`.
+- Optional: the official `twg` skills (`twg skills install --yes`). These skills
+  are self-contained for everyday reads and single changes; they hand off to
+  `twg-jira` and `twg-confluence` only for the out-of-scope cases above.
 - `jq`, `awk`, and `grep` on PATH.
 
 Set `TWG_AGENT_DEFAULTS=1` in the environment your agent runs in.
@@ -35,13 +35,18 @@ Set `TWG_AGENT_DEFAULTS=1` in the environment your agent runs in.
 /plugin install lean-skills-for-atlassian@lean-skills-for-atlassian
 ```
 
-If both these skills and the official `twg-jira` or `twg-confluence` skills
-trigger on the same request, quarantine the official one with `twg skills`.
+The skill descriptions ask Claude to prefer them over the root `twg`,
+`twg-jira` and `twg-confluence` skills. If Claude still picks an official skill
+for everyday Jira or Confluence reads, quarantine that skill with `twg skills`.
+
+Or run `scripts/setup-twg-mac.sh --with-lean` on macOS.
 
 ## Testing
 
 - `tests/validate-commands.sh`: read-only check that twg accepts every command and
-  flag the skills use. See `tests/README.md`.
+  flag the skills use, and that each recipe's `jq` filter (read from the
+  SKILL.md files) works on your real output. See `tests/README.md`.
+- `bench/`: token benchmark against the Atlassian MCP server. See `bench/README.md`.
 - `evals/`: behaviour checks with `claude plugin eval`. See `evals/README.md`.
 
 ## Status

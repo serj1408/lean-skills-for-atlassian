@@ -26,3 +26,7 @@ anything fails.
 
 For behaviour checks (does an agent following the skills use these commands
 and stay within the limits), see `../evals/README.md`.
+
+The "Recipes" section runs each recipe's twg command and then the recipe's own
+`jq` filter, read from the SKILL.md files, on your real output. A FAIL there
+means the skill text and twg's actual output shape disagree.

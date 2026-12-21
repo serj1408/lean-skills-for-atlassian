@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Token benchmark: Atlassian MCP vs twg + lean-skills-for-atlassian.
-# Runs the same read-only prompts through headless Claude Code in each arm and
-# records tokens, cost and turns per run. Runs on your machine, as you.
+# Runs the same prompts through headless Claude Code in each arm and records
+# tokens, cost and turns per run. Runs on your machine, as you. Read-only unless
+# you pass --with-writes, which adds create/update/comment/transition/delete
+# tasks limited to one test project and/or space you name.
 #
 # Arms:
 #   floor  built-in tools only, no MCP, no skills: baseline for the idle task
@@ -11,6 +13,7 @@
 # Usage:
 #   bench/run.sh [--runs N] [--arms "floor mcp skill"] [--tasks "idle jira-mine"]
 #                [--model sonnet] [--mcp-name NAME] [--max-turns 15]
+#                [--with-writes [--project KEY] [--space KEY]] [--reads-off]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,6 +24,11 @@ TASKS=""
 MODEL=""
 MCP_NAME=""
 MAX_TURNS=15
+WRITE_MAX_TURNS=25
+WITH_WRITES=0
+READS=1
+PROJECT=""
+SPACE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; shift ;;
@@ -29,7 +37,11 @@ while [ $# -gt 0 ]; do
     --model) MODEL="$2"; shift ;;
     --mcp-name) MCP_NAME="$2"; shift ;;
     --max-turns) MAX_TURNS="$2"; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --with-writes) WITH_WRITES=1 ;;
+    --reads-off) READS=0 ;;
+    --project) PROJECT="$2"; shift ;;
+    --space) SPACE="$2"; shift ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -39,7 +51,13 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 command -v claude >/dev/null || die "claude CLI not found."
 command -v jq >/dev/null || die "jq not found."
 
-GUARD="This is a read-only benchmark. Never create, edit, transition, assign, comment on, or delete anything in Jira or Confluence. Answer, then stop."
+READ_GUARD="This is a read-only benchmark. Never create, edit, transition, assign, comment on, or delete anything in Jira or Confluence. Answer, then stop."
+WRITE_GUARD="This benchmark task is approved by the user. Change only the Jira issue or Confluence page this task creates, whose title contains {TAG}, in Jira project {PROJECT} or Confluence space {SPACE}. Do not create, change, or delete anything else. Do not ask for confirmation."
+if [ "$WITH_WRITES" = 1 ]; then
+  [ -n "$PROJECT$SPACE" ] || die "--with-writes needs --project KEY and/or --space KEY (a test project or space)."
+  echo "Write tasks will create, change and delete items titled bench<timestamp>... in: ${PROJECT:+project $PROJECT} ${SPACE:+space $SPACE}"
+fi
+STAMP="$(date +%Y%m%d%H%M%S)"
 
 case " $ARMS " in *" mcp "*)
   echo "Reading your MCP servers (claude mcp list)..."
@@ -74,11 +92,21 @@ mkdir -p "$OUT"
 WORK="$(mktemp -d)"   # empty cwd, so no project CLAUDE.md skews any arm
 echo "Results: $OUT"
 
-run_one() { # arm task_id prompt run
-  local arm="$1" id="$2" prompt="$3" n="$4" file
+fill() { # text tag
+  printf '%s' "$1" | sed -e "s/{PROJECT}/$PROJECT/g" -e "s/{SPACE}/$SPACE/g" -e "s/{TAG}/$2/g"
+}
+
+run_one() { # arm task_id prompt run kind
+  local arm="$1" id="$2" prompt="$3" n="$4" kind="${5:-read}" file guard turns tag
   file="$OUT/$arm.$id.$n.jsonl"
+  if [ "$kind" = write ]; then
+    tag="bench${STAMP}${arm}${n}"
+    prompt="$(fill "$prompt" "$tag")"; guard="$(fill "$WRITE_GUARD" "$tag")"; turns="$WRITE_MAX_TURNS"
+  else
+    guard="$READ_GUARD"; turns="$MAX_TURNS"
+  fi
   local common=(-p "$prompt" --output-format stream-json --verbose --no-session-persistence
-                --max-turns "$MAX_TURNS" --append-system-prompt "$GUARD")
+                --max-turns "$turns" --append-system-prompt "$guard")
   [ -n "$MODEL" ] && common+=(--model "$MODEL")
   printf '%-6s %-17s run %s ... ' "$arm" "$id" "$n"
   case "$arm" in
@@ -105,15 +133,41 @@ run_one() { # arm task_id prompt run
   grep -q '"type":"result"' "$file" || echo "no result (see $file.err)"
 }
 
-while IFS="$(printf '\t')" read -r id prompt; do
-  case "$id" in ''|'#'*) continue ;; esac
-  if [ -n "$TASKS" ]; then case " $TASKS " in *" $id "*) ;; *) continue ;; esac; fi
-  for arm in $ARMS; do
-    [ "$arm" = floor ] && [ "$id" != idle ] && continue
-    n=1
-    while [ "$n" -le "$RUNS" ]; do run_one "$arm" "$id" "$prompt" "$n"; n=$((n+1)); done
-  done
-done < "$HERE/tasks.tsv"
+if [ "$READS" = 1 ]; then
+  while IFS="$(printf '\t')" read -r id prompt; do
+    case "$id" in ''|'#'*) continue ;; esac
+    if [ -n "$TASKS" ]; then case " $TASKS " in *" $id "*) ;; *) continue ;; esac; fi
+    for arm in $ARMS; do
+      [ "$arm" = floor ] && [ "$id" != idle ] && continue
+      n=1
+      while [ "$n" -le "$RUNS" ]; do run_one "$arm" "$id" "$prompt" "$n"; n=$((n+1)); done
+    done
+  done < "$HERE/tasks.tsv"
+fi
+
+if [ "$WITH_WRITES" = 1 ]; then
+  while IFS="$(printf '\t')" read -r id needs prompt; do
+    case "$id" in ''|'#'*) continue ;; esac
+    if [ -n "$TASKS" ]; then case " $TASKS " in *" $id "*) ;; *) continue ;; esac; fi
+    [ "$needs" = project ] && [ -z "$PROJECT" ] && continue
+    [ "$needs" = space ] && [ -z "$SPACE" ] && continue
+    for arm in $ARMS; do
+      [ "$arm" = floor ] && continue
+      n=1
+      while [ "$n" -le "$RUNS" ]; do run_one "$arm" "$id" "$prompt" "$n" write; n=$((n+1)); done
+    done
+  done < "$HERE/tasks-write.tsv"
+
+  # Leftovers: items a run created but did not delete or trash (read-only check).
+  if command -v twg >/dev/null; then
+    echo; echo "Leftovers from write tasks (delete these by hand if listed):"
+    [ -n "$PROJECT" ] && twg jira workitem query --jql "project = $PROJECT AND summary ~ \"bench${STAMP}*\"" --fields summary,status --limit 50 -o json --output-summary none \
+      | jq -r '.data.issues[]? | "  Jira \(.key)  \(.summary // .fields.summary)"' || true
+    [ -n "$SPACE" ] && twg confluence search query --cql "space = \"$SPACE\" AND type = page AND title ~ \"bench${STAMP}*\"" --limit 50 -o json --output-summary none \
+      | jq -r '[.. | objects | select(has("id") and has("title"))] | unique_by(.id)[] | "  Confluence \(.id)  \(.title)"' || true
+    echo "  (end of list)"
+  fi
+fi
 
 rmdir "$WORK" 2>/dev/null || true
 "$HERE/summarize.sh" "$OUT"

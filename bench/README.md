@@ -15,13 +15,19 @@ before any work: tool schemas, server instructions and skill descriptions.
 ## Before you run it
 
 1. twg signed in, with this plugin installed: `scripts/setup-twg-mac.sh --with-lean`.
-2. An Atlassian MCP server in Claude Code, signed in. Either the claude.ai
-   Atlassian connector or:
+2. Atlassian MCP v2 in Claude Code, signed in. Either the claude.ai Atlassian
+   connector (reinstalled from its listing if you had the v1 one) or:
    ```bash
-   claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v1/mcp
+   claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp
+   claude mcp login atlassian
    ```
-   Then open `claude`, run `/mcp` and authenticate it once.
+   v1 (`/v1/mcp`) is being replaced; v2 is a separate OAuth resource, so sign in
+   again even if v1 was signed in. See Atlassian's
+   [upgrade guide](https://support.atlassian.com/atlassian-ai-gateway/docs/how-to-upgrade-from-atlassian-mcp-v1-to-atlassian-mcp-v2/).
 3. `jq`.
+4. Data the prompts can find: a few Jira issues assigned to you (one with
+   comments) and a few Confluence pages you edited. With nothing assigned,
+   both arms spend their turns searching and the numbers mostly measure that.
 
 ## Run
 
@@ -38,6 +44,24 @@ bench/run.sh --runs 5 --model sonnet
 bench/run.sh --tasks "idle jira-mine" --arms "mcp skill"
 bench/run.sh --mcp-name "claude.ai Atlassian"   # if auto-detect picks the wrong server
 ```
+
+### Write tasks (opt-in)
+
+```bash
+bench/run.sh --with-writes --project KAN --space TEST --reads-off
+```
+
+Adds two tasks from `tasks-write.tsv`, run in each arm:
+
+- `jira-crud`: create a Task, rename it, comment, transition it, delete it.
+- `conf-crud`: create a page, append a paragraph, add a comment, trash it.
+
+Each run works on its own item, titled `bench<timestamp><arm><run>`, and is told
+to touch nothing else. Use a test project and space. Write tasks get 25 turns.
+At the end the script lists any items a run left behind (for example when
+delete is not permitted), so you can remove them by hand. Drop `--reads-off` to
+run the read tasks too, and pass only `--project` or only `--space` to run one
+product.
 
 Each run prints its tokens. The end prints `summary.md`. Everything is saved in
 `bench/results/<timestamp>/` (git-ignored, since it holds your Jira and
