@@ -1,116 +1,78 @@
 ---
 name: twg-jira-lean
 description: >
-  Token-lean Jira through the twg CLI: read workitems, search and run JQL,
-  create, update, transition, and comment with small outputs and few turns.
-  Load with root `twg`. Use instead of `twg-jira` for everyday reads and single
-  changes; not for Confluence, cross-product research, or twg installation.
+  Default skill for Jira through the twg CLI. Use it first, instead of `twg` or
+  `twg-jira`, for Jira issues (workitems): my issues, an issue's details or
+  comments, JQL searches, available transitions, and single creates, updates,
+  transitions or comments. Self-contained: do not load `twg` or `twg-jira` for
+  these. Not for Confluence, boards, admin, or twg installation.
 ---
 
 # twg-jira-lean
 
-Jira is the source of truth here, or the user wants a Jira change. "Issue" and
-"workitem" mean the same object. Leave install, upgrade, and sign-in of `twg`
-to the user unless they ask for help with it.
+Each recipe below is one Bash call that prints only the lines the answer needs.
+Run the matching recipe first. Do not run `--help`, `help describe` or
+`help search` before a first attempt, and do not load other twg skills.
 
-Agents: use host-set `TWG_AGENT_DEFAULTS=1` or `TWG_AGENT_DEFAULTS=1 twg <command>`.
-If assignments are blocked, pass `--mode agent` with explicit output flags.
-On shell `command not found`, use `$HOME/.local/bin/twg` (macOS/Linux) or
-`$env:LOCALAPPDATA\Programs\twg\bin\twg.exe` (PowerShell), then tell the user to
-add that directory to PATH. Do not treat auth or command errors as PATH failures.
-Use `--site <SITE>` from the request or anchor URL.
+All reads end in `-o json --output-summary none | jq ...`, so JSON goes straight
+to `jq` and nothing is written to a file. Never `cat` a twg output file.
 
-## Pick the command
+## Recipes
 
-| You have                         | Run                                                                  |
-| -------------------------------- | -------------------------------------------------------------------- |
-| One or more issue keys           | `twg jira workitem get <KEY> [<KEY> ...] --fields <needed fields>`   |
-| Exact conditions (project, status, assignee, dates) | `twg jira workitem query --jql '<JQL>' --fields <needed fields> --limit 20` |
-| Words, no exact conditions       | `twg jira workitem search "<words>" --limit 10`                      |
-| A concept, wording unknown       | `twg rovo search "<topic>" --app jira`                               |
-| A change to make                 | `references/writes.md`                                               |
-| Duplicates, admin, boards, links, rich-text editing | The official `twg-jira` skill                     |
-
-Search hits are leads, not answers: confirm final status and fields with `get`
-or `query`. All known keys go into one `get`; do not call it once per key. If
-`query --fields` already returns what you need, skip the follow-up `get`.
-Jira projects are not Atlas projects. For "what should I pick next", query
-actual open Jira work or the requested board backlog.
-
-## Context budget
-
-| Limit                                  | Default                                      |
-| -------------------------------------- | -------------------------------------------- |
-| Rows per list or search page           | 20; up to 100 only when the result goes to a file |
-| Keys per `get` call                    | 20                                           |
-| Size of one tool result in context     | about 5k tokens                              |
-| Help lookups after a rejected command  | 1, for that exact command                    |
-| Corrected retries after that lookup    | 1, then stop and report                      |
-
-Name the fields the answer needs. Comments, remote links, and `--full` cost a
-lot, so add them only when the question is about them. If you already know the
-key or project, go straight to it; do not list projects first.
-
-Add `--output json --output-summary auto --agent-fields @compact` to reads.
-`@rows` suits lists where key, summary, status, URL, and updated date are
-enough; when they are not, list `data.issues.<field>` paths instead. Use
-`--output-summary stats` for results that will clearly exceed the budget, and
-`--select` only for paths you have already seen.
-
-Read results in this order and stop as soon as you have the fact:
-
-1. `stdout_inline`, when the summary includes it.
-2. The file at `output_files.compact`.
-3. A `jq` projection of just the missing paths from `output_files.stdout`.
-
-Keep every response you have fetched and work from it. Fetch again only for a
-new page, a field you did not request, a state that may have changed, or to
-verify a write. Stay inside the project, filter, or keys the user gave; ask
-before widening. When a page hits its limit, carry its cursor forward and say
-the coverage is partial until you have read the rest.
-
-Start from this skill's commands rather than from help. Do not list or search
-the whole command catalog.
-
-## When a command fails
-
-- Keep stderr and the exit code visible. Never send stderr to `/dev/null`, and
-  never report a failed call as "no results".
-- An auth or permission error ends the task: report it.
-- For a rejected flag or argument, run `twg help describe "<exact command>"`
-  once, fix the call, and try one more time. If that fails too, report both errors.
-- Follow `error.repair` and `error.retry.guidance` in failed envelopes, and do
-  not cut error output short with `head`.
-
-## Rich text
-
-`description` and comment `body` fields are Atlassian Document Format (ADF)
-objects, not strings. Never print raw ADF into context. Flatten it to plain text
-with this `jq` function, one line per top-level block:
+My open issues (drop the status filter for "all my issues"):
 
 ```bash
-jq -r 'def adf: if type == "object" then [.content[]? | [.. | objects | select(.type == "text") | .text] | join("")] | join("\n") else (. // "") end;
-  .data | (if type == "array" then . else [.items[].data] end)[]
-  | "\(.key) [\(.status.name)] \(.summary)", (.description | adf),
-    (.comments[-3:][]? | "\(.created[:10]) \(.author.displayName): \(.body | adf)")' "$OUT"
+twg jira workitem query --jql 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC' --fields summary,status,updated --limit 20 -o json --output-summary none | jq -r '.data.issues[] | "\(.key)\t\(.status.name? // .status // .fields.status.name?)\t\(.summary // .fields.summary)"'
 ```
 
-`$OUT` is `output_files.stdout` from the `get` call. One key returns `.data` as an
-array; several keys return `.data.items[].data`. Comments are present only when
-`--comments` was requested. Flattening drops formatting, tables become run-on
-text, and mentions and links lose their targets. To edit a description or
-comment, read the raw ADF of that one field instead, then follow the official
-`twg-jira` skill's `references/rich-content.md`.
+Any JQL: same command, your JQL, the fields you need. Words but no exact
+conditions: `twg jira workitem search "<words>" --limit 10 -o json --output-summary none`.
+
+One or more known issues with description and last comments (all keys in one call):
+
+```bash
+twg jira workitem get <KEY> [<KEY>...] --comments -o json --output-summary none | jq -r 'def adf: if type == "object" then [.content[]? | [.. | objects | select(.type == "text") | .text] | join("")] | join("\n") else (. // "") end;
+  .data | (if type == "array" then . else [.items[].data] end)[]
+  | "\(.key) [\(.status.name? // .status)] \(.summary)", (.description | adf),
+    (.comments[-2:][]? | "\(.created[:10]) \(.author.displayName): \(.body | adf)")'
+```
+
+Leave out `--comments` when the question is not about comments.
+
+My most recently updated issue with description and last comments, without knowing its key (one call):
+
+```bash
+twg jira workitem query --jql 'assignee = currentUser() ORDER BY updated DESC' --fields summary,status,description,comment --limit 1 -o json --output-summary none | jq -r 'def adf: if type == "object" then [.content[]? | [.. | objects | select(.type == "text") | .text] | join("")] | join("\n") else (. // "") end;
+  if (.data.issues | length) == 0 then "No issues assigned to you." else .data.issues[0] | (.fields // {}) as $f
+  | "\(.key) [\(.status.name? // .status // $f.status.name?)] \(.summary // $f.summary)", ((.description // $f.description) | adf),
+    ((.comments // .comment.comments? // $f.comment.comments? // [])[-2:][] | "\((.created // "")[:10]) \(.author.displayName // "?"): \(.body | adf)") end'
+```
+
+For transitions on that issue, take the key from the first line and use the recipe below.
+
+Available transitions (lists only, changes nothing):
+
+```bash
+twg jira workitem transition --id <KEY> -o json --output-summary none | jq -r '[.. | objects | select(has("name") and has("to"))] | unique_by(.id)[] | "\(.id)\t\(.name)\t-> \(.to.name? // .to)"'
+```
+
+## Rules
+
+- **Empty result:** zero rows is an answer. Report it and stop. Do not widen the
+  JQL, guess account IDs, or search other projects unless the user asks.
+- **Failure:** keep stderr and the exit code visible; never report a failed call
+  as "no results". Auth or permission errors end the task. For a rejected flag,
+  run `twg help describe "<exact command>"` once, retry once, then report.
+- **Size:** at most 20 rows and 20 keys per call. Ask for only the fields the
+  answer needs. Rich text (`description`, comment `body`) is ADF: always flatten
+  it with the `adf` function above, never print it raw.
+- **Scope:** stay inside the project, filter or keys the user gave. Do not list
+  projects first when you already know the key or project.
+- `twg` not found: use `$HOME/.local/bin/twg` and tell the user to add it to PATH.
+  Use `--site <SITE>` when the request names a site.
 
 ## Changes
 
-Before any create, update, transition, comment, or delete, read
-`references/writes.md` and follow it. Required field values are the user's
-decision: ask rather than pick one. A request to cancel does not imply a
-Resolution such as `Won't Do`.
-
-## Handoffs
-
-Load `twg-context-discovery` for dependencies or related docs,
-`twg-responsibility-routing` for owners, `twg-status-rollups` for sprint or
-project synthesis, `twg-engineering-work` to trace Jira to PRs.
+Before any create, update, transition, comment or delete, read
+`references/writes.md` and follow it. For boards, links, admin or rich-text
+editing, use the official `twg-jira` skill.

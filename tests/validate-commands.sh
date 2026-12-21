@@ -182,5 +182,46 @@ else
 fi
 
 echo
+echo "== Recipes (jq filters read from the SKILL.md files)"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# recipe NAME FILE KEYWORD TWG_ARGS... : runs the twg part, then the recipe's jq on its output
+recipe() {
+  rname=$1; file=$2; key=$3; shift 3
+  p=$(perl -0777 -e 'my $k = shift; local $/; my $s = <>; while ($s =~ /```bash\n(.*?)```/sg) { my $b = $1; if ($b =~ /\| jq -r \x27(.*)\x27(?:\s*\|\s*awk.*)?\s*\z/s) { my $p = $1; if (index($p, $k) >= 0) { print $p; exit } } }' "$key" "$file")
+  [ -n "$p" ] || { report FAIL "$rname" "recipe not found in $file"; return 1; }
+  run "$rname (twg)" - "$@" || return 1
+  if ! res=$(jq -r "$p" "$LAST_OUT" 2>&1); then
+    report FAIL "$rname (jq)" "$(printf '%s' "$res" | head -1)"; return 1
+  fi
+  n=$(printf '%s' "$res" | grep -c . || true)
+  if [ "$n" -eq 0 ]; then report WARN "$rname (jq)" "no lines (fine if the result is empty)"
+  else report PASS "$rname (jq)" "$n lines, first: $(printf '%s' "$res" | head -1 | cut -c1-60)"; fi
+}
+JS="$ROOT/skills/twg-jira-lean/SKILL.md"; CS="$ROOT/skills/twg-confluence-lean/SKILL.md"
+recipe "recipe: my open issues" "$JS" '.data.issues[] |' \
+  jira workitem query --jql 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC' \
+  --fields summary,status,updated --limit 20 "${J[@]}"
+recipe "recipe: latest issue with comments" "$JS" 'No issues assigned' \
+  jira workitem query --jql 'assignee = currentUser() ORDER BY updated DESC' --fields summary,status,description,comment --limit 1 "${J[@]}"
+if [ -n "$KEY" ]; then
+  recipe "recipe: get with comments (ADF)" "$JS" 'def adf' jira workitem get "$KEY" --comments "${J[@]}"
+  if [ "$WITH_TRANSITIONS" = 1 ]; then
+    recipe "recipe: transitions" "$JS" 'has("to")' jira workitem transition --id "$KEY" "${J[@]}"
+  else
+    skip "recipe: transitions" "pass --with-transitions to run (read-only)"
+  fi
+else
+  skip "recipe: get / transitions" "no issue assigned to you"
+fi
+recipe "recipe: my recent pages" "$CS" '.data.results?' \
+  confluence search query --cql 'type = page AND contributor = currentUser() ORDER BY lastmodified DESC' --limit 10 "${J[@]}"
+if [ -n "$PAGE" ]; then
+  recipe "recipe: page comments" "$CS" 'has("body")' confluence content comments list --id "$PAGE" --body-format md --limit 10 "${J[@]}"
+  recipe "recipe: read page (title, first section)" "$CS" '.data.title, ""' confluence content get "$PAGE" --detail full --format md "${J[@]}"
+else
+  skip "recipe: page comments / read page" "no page created by you found"
+fi
+
+echo
 echo "passed $PASS, failed $FAIL, warnings $WARN, skipped $SKIP"
 [ "$FAIL" -eq 0 ]

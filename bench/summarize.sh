@@ -26,7 +26,7 @@ done > "$DIR/runs.ndjson"
 
 jq -s -r '
   def med: sort | if length == 0 then 0 else .[(length - 1) / 2 | floor] end;
-  def n: tostring | if length > 3 then .[:-3] + "," + .[-3:] else . end;
+  def n: (round | tostring) as $s | [range(0; ($s | length); 3)] | map($s[([0, ($s|length) - . - 3] | max):(($s|length) - .)]) | reverse | join(",");
   group_by(.task, .arm)
   | map({task: .[0].task, arm: .[0].arm, runs: length, failed: (map(select(.ok | not)) | length)}
         + (map(select(.ok)) as $ok | {

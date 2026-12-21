@@ -1,144 +1,77 @@
 ---
 name: twg-confluence-lean
 description: >
-  Use with root `twg` for Confluence page, live doc, and blog post reads, CQL
-  searches, comments, and single creates or updates with small outputs and few
-  turns. Use instead of `twg-confluence` for everyday reads and single changes;
-  not for Jira, whiteboards, databases, space creation, exports, permissions,
-  or twg installation.
+  Default skill for Confluence through the twg CLI. Use it first, instead of
+  `twg` or `twg-confluence`, for Confluence pages, live docs and blog posts:
+  my recent pages, CQL searches, reading a page or one section of it, comments,
+  and single creates or updates. Self-contained: do not load `twg` or
+  `twg-confluence` for these. Not for Jira, whiteboards, databases, exports,
+  permissions, spaces, or twg installation.
 ---
 
 # twg-confluence-lean
 
-Use with the root `twg` skill when Confluence is the source of truth or a
-Confluence write is required. Leave install, upgrade, and sign-in of `twg` to
-the user unless they ask for help with it.
+Each recipe below is one Bash call that prints only the lines the answer needs.
+Run the matching recipe first. Do not run `--help`, `help describe` or
+`help search` before a first attempt, do not use `twg docs`, and do not load
+other twg skills. Never `cat` a twg output file.
 
-Agents: use host-set `TWG_AGENT_DEFAULTS=1` or `TWG_AGENT_DEFAULTS=1 twg <command>`.
-If assignments are blocked, pass `--mode agent` with explicit output flags.
-On shell `command not found`, use `$HOME/.local/bin/twg` (macOS/Linux) or
-`$env:LOCALAPPDATA\Programs\twg\bin\twg.exe` (PowerShell), then tell the user to
-add that directory to PATH. Do not treat auth or command errors as PATH failures.
-Use `--site <SITE>` from the request or anchor URL.
+## Recipes
 
-## First route
-
-| Intent                          | Command                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------ |
-| Known page, prose question      | `twg confluence content get <id-or-url> --detail full --format md -o json` |
-| Several known pages (max 25)    | One `content get <id-or-url...>` call with all of them                   |
-| Exact filters (space, title, label, creator, date) | `twg confluence search query --cql '<CQL>'`           |
-| Fuzzy topic, location unknown   | `twg rovo search "<topic>" --app confluence --limit 10`, then native get |
-| Comments                        | `twg confluence content comments list --id <id> --body-format md`        |
-| Access-link URL (`/wiki/access-link/`) | Official `twg-confluence` skill, `references/content.md#access-links` |
-| Whiteboard, database, embed, export, permissions, space work | Load the official `twg-confluence` skill |
-
-CQL shapes: `space = "ENG" AND type = page ORDER BY lastmodified DESC`,
-`type in (page, blogpost) AND space = ENG AND lastmodified >= now("-7d")`,
-`title ~ "release" AND type in (page, blogpost)`. `content list` has no date filter.
-Search snippets are candidates: read the selected page before summarizing or editing it.
-
-## Read narrowly
-
-- Read prose with `--format md`. Use `--format html` only to edit, or when you
-  need status markers, macros, or table details. If `data.body.lossyConversion`
-  is true and a needed detail is missing, fetch `--format html` once.
-- Bodies are the expensive part. Pull full text only for the handful of pages
-  the answer rests on; lists and metadata come from CQL alone. If you have an
-  ID, URL, or space key, go straight to it instead of walking spaces or trees.
-- To confirm a title or location, add `--agent-fields data.title` and leave the
-  body out. Comments, versions, and permissions are extra calls: make them only
-  when the question is about them.
-- The body lands in `data.body.outputFile` when present, otherwise in
-  `data.body.value`. Batches return `data.items[]` with `input`, `ok`, and
-  `data` or `error`; check failures before using results.
-- A question about one part of a page needs only that part: pull the section
-  or the matching lines from the saved body (see Extract).
-
-## Context budget
-
-| Limit                                  | Default                                  |
-| -------------------------------------- | ---------------------------------------- |
-| Results per search page                | 25                                       |
-| Pages per `content get` call           | 25                                       |
-| Size of one tool result in context     | about 5k tokens                          |
-| Help lookups after a rejected command  | 1, for that exact command                |
-| Corrected retries after that lookup    | 1, then stop and report                  |
-
-Stay inside the space, label, parent, or pages the user named; ask before
-searching wider. To page through results, pass the returned `nextCursor` as
-`--cursor` with the same filters, and stop when it is missing or comes back
-unchanged. Until you have read every page, say the coverage is partial.
-
-Keep the bodies you have saved and work from them. Fetch again only for a new
-page of results, content you did not request, a page that may have changed, or
-to verify a write. If a result is too big for the budget, cut it down locally
-with the Extract commands rather than fetching or printing it again.
-
-Start from this skill's commands rather than from help. Do not list or search
-the whole command catalog.
-
-## When a command fails
-
-- Keep stderr and the exit code visible. Never send stderr to `/dev/null`, and
-  never report a failed call as "no results".
-- An auth or permission error ends the task: report it.
-- For a rejected flag or argument, run `twg help describe "<exact command>"`
-  once, fix the call, and try one more time. If that fails too, report both errors.
-- Follow `error.repair` and `error.retry.guidance` in failed envelopes.
-
-## Extract
-
-List what a `content get` returned, one line per page, without printing bodies:
+Pages I edited most recently (lists come from CQL alone, no bodies):
 
 ```bash
-jq -r '.data | (if has("items") then .items[] else {ok: true, data: .} end)
-  | if .ok then "\(.data.title)\t\(.data.body.outputFile // "inline, \(.data.body.value | length) chars")"
-    else "FAILED \(.input): \(.error.message // .error)" end' "$OUT"
+twg confluence search query --cql 'type = page AND contributor = currentUser() ORDER BY lastmodified DESC' --limit 10 -o json --output-summary none | jq -r '(.data.results? // .data.items? // null) as $r
+  | if ($r | type) == "array" then $r[] | (.content // .) as $c
+      | [$c.id, ($c.title // .title), ($c.space.key? // .space.key? // $c.spaceKey // .resultGlobalContainer.title? // ""), (.lastModified // $c.version.when // "")]
+    else [.. | objects | select(has("id") and has("title"))] | unique_by(.id)[]
+      | [.id, .title, (.space.key? // (.space | strings) // .spaceKey // ""), (.lastModified // .version.when // "")] end
+  | map(. // "" | tostring) | "\(.[0])\t\(.[1])\t\(.[2])\t\(.[3][:10])"'
 ```
 
-Print one Markdown section by heading text (case-insensitive), stopping at the
-next heading of the same or higher level:
+Other filters use the same command. CQL shapes:
+`space = "ENG" AND type = page ORDER BY lastmodified DESC`,
+`type in (page, blogpost) AND lastmodified >= now("-7d")`,
+`title ~ "release" AND type in (page, blogpost)`. Use `creator = currentUser()`
+for pages I created.
+
+Read one page, or one section of it, as Markdown (one call; this prints the title, then the first section):
 
 ```bash
-awk -v h="rollout" '/^#+ /{ if (p && length($1) <= lvl) exit;
-  if (!p && index(tolower($0), tolower(h))) { p = 1; lvl = length($1) } } p' "$BODY"
+twg confluence content get <ID-or-URL> --detail full --format md -o json --output-summary none | jq -r 'if .ok == false then "ERROR: \(.error.message // .error)" else .data.title, "", (.data.body.value // "BODY_FILE \(.data.body.outputFile)") end' | awk 'NR <= 2 || /^(ERROR|BODY_FILE) / { print; next } /^#{1,6} / { if (lvl && length($1) <= lvl) exit; if (!lvl) lvl = length($1) } { print }' | head -c 6000
 ```
 
-For a term search inside a saved body, use `grep -n -C 3 '<term>' "$BODY"`.
-`$OUT` is `output_files.stdout`; `$BODY` is `data.body.outputFile` or a file you
-saved from `data.body.value`.
+Same command, other cuts: for a named section use
+`awk -v h="<heading words>" 'NR <= 2 { print; next } /^#+ / { if (p && length($1) <= lvl) exit; if (!p && index(tolower($0), tolower(h))) { p = 1; lvl = length($1) } } p'`;
+for a term use `grep -n -C 3 '<term>'`; for the whole page drop `awk` and keep
+`head -c`. If the output says `BODY_FILE <path>`, run the same cut on that path.
 
-## Write once
+Comments on a page:
 
-- Supply the title with the title option; do not repeat it as the first body heading.
-- Before writing any page or live doc body, run
-  `twg confluence content body-formats html` once per session and follow it.
-- Pick the content type by job: `live_doc` for narrative and bare "page" or
-  "doc" requests, `page` only for explicit classic or KB intent. For whiteboards
-  or databases, load the official `twg-confluence` skill.
-- Identify the destination space and parent before create, move, or copy.
-- Edit by: read with `--format html --body-only --output-file <path> -o json`
-  (add `--draft` for classic pages), keep `data.snapshotToken`, edit the file
-  locally, update from the file with the token, then read back. Prefer an
-  advertised granular edit operation over rewriting the whole body.
-- On a stale snapshot token, refetch and rebase once. Never retry with
-  `data.currentSnapshot.token`. If the retry is also stale, report active editing.
-- A create runs once. If it returns no page ID or URL, or the result is
-  unclear, do not run it again. Look for it with one CQL search:
-  `space = <KEY> AND title = "<exact title>" AND creator = currentUser() AND created >= now("-15m")`.
-  Exactly one hit means it worked; otherwise report the create as unconfirmed
-  and let the user decide. Treat any other unclear write the same way.
-- A single change is: one read, the change, one read-back (plus the
-  body-formats load for new bodies). Add `--agent-fields @compact` to writes so
-  they return the ID and outcome, not the whole page.
-- Archive, trash, and purge need the user to name the action and exact targets;
-  `--yes` is not that authorization. Trash never authorizes purge.
-- Report the resulting URL. For full editing rules, use the official
-  `twg-confluence` skill's `references/editing.md`.
+```bash
+twg confluence content comments list --id <ID> --body-format md --limit 10 -o json --output-summary none | jq -r '[.. | objects | select(has("body"))][] | "\(.author.displayName // .version.by.displayName // "?"): \(.body.value? // .body | tostring | .[:400])"'
+```
 
-## Handoffs
+Fuzzy topic, location unknown: `twg rovo search "<topic>" --app confluence --limit 10`,
+then read the chosen page with the recipe above.
 
-Load `twg-context-discovery` for related Jira work or dependencies,
-`twg-responsibility-routing` for owners, `twg-status-rollups` when pages feed a
-status report, `twg-space-creation` to create or clone a space.
+## Rules
+
+- **Empty result:** zero rows is an answer. Report it and stop. Do not widen the
+  CQL or search other spaces unless the user asks.
+- **Failure:** keep stderr and the exit code visible; never report a failed call
+  as "no results". Auth or permission errors end the task. For a rejected flag,
+  run `twg help describe "<exact command>"` once, retry once, then report.
+- **Size:** at most 25 results per search. Read full bodies only for the pages
+  the answer rests on. Use `--format html` only to edit.
+- **Extra calls:** versions, comments and permissions only when the question is
+  about them.
+- **Scope:** stay inside the space, label, parent or pages the user named.
+- `twg` not found: use `$HOME/.local/bin/twg` and tell the user to add it to PATH.
+  Use `--site <SITE>` when the request names a site.
+
+## Changes
+
+Before any create, update, move, archive or delete, read `references/writes.md`
+and follow it. For whiteboards, databases, exports, permissions or space work,
+use the official `twg-confluence` skill.
