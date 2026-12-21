@@ -1,0 +1,7 @@
+# id	prompt	(tab-separated; lines starting with # are ignored)
+idle	Reply with the single word OK.
+jira-mine	List my open Jira issues (assigned to me, not done): key, status, summary. At most 20.
+jira-latest	Take the Jira issue assigned to me that was updated most recently. Summarize its description and its last two comments in a few sentences.
+jira-transitions	Which status transitions are available for my most recently updated Jira issue? Do not change anything.
+conf-recent	List the 10 Confluence pages I edited most recently: title, space, last modified.
+conf-section	Open the Confluence page I edited most recently and give me the text of its first section.
