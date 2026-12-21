@@ -1,0 +1,14 @@
+Lean Skills for Atlassian
+Copyright 2026 Sergey Abramov
+https://github.com/serj1408/lean-skills-for-atlassian
+
+This product includes material from Atlassian Teamwork Graph CLI skills
+(twg, twg-jira, twg-confluence):
+https://github.com/atlassian/twg-cli/tree/main/skills
+Licensed under the Apache License, Version 2.0.
+Modified: condensed, recombined, and extended into
+skills/twg-jira-lean/SKILL.md, skills/twg-jira-lean/references/writes.md, and
+skills/twg-confluence-lean/SKILL.md.
+
+Jira, Confluence, and Atlassian are trademarks of Atlassian Pty Ltd. This
+project is not affiliated with or endorsed by Atlassian.
