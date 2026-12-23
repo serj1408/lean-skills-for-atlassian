@@ -3,12 +3,16 @@
 Follow the official `twg-jira` skill for field and transition semantics. This
 file adds the token and safety rules for a single change.
 
+Simple creates, updates, transitions and comments run straight from `SKILL.md`.
+The steps below are for everything else.
+
 ## Steps
 
 1. **Current state.** For an existing issue, `get` only the fields you will
    change, plus status.
-2. **Metadata.** Before a create, run
-   `twg jira workitem field create-metadata --space <PROJECT> --type <TYPE>`.
+2. **Metadata.** A create with only project, type, summary and description
+   skips this step: create it directly. For a create that sets any other field,
+   run `twg jira workitem field create-metadata --space <PROJECT> --type <TYPE>`.
    Before an update, run `twg jira workitem field update-metadata --id <KEY>`
    (add `--include-system-fields` to change built-in fields such as Priority).
    Use the returned `customfield_*` IDs. Skip this step only for a comment.
@@ -32,8 +36,13 @@ same field through both `--field` and `--fields-json`.
 
 ## No duplicate creates
 
-A create runs once. If it returns no issue key, or the result is unclear, do
-not run it again. Check for it with a single query:
+A create runs once. The one exception: Jira rejects it with a validation error
+that names a field or issue type, so nothing was created. Then run
+`create-metadata`, fix the input and create once more, asking the user for any
+required value you do not have.
+
+Otherwise, if it returns no issue key, or the result is unclear, do not run it
+again. Check for it with a single query:
 
 ```sh
 twg jira workitem query --jql 'project = <PROJECT> AND creator = currentUser() AND created >= -15m AND summary ~ "\"<exact summary>\"" ORDER BY created DESC' --limit 3 --output json --output-summary auto --agent-fields @rows

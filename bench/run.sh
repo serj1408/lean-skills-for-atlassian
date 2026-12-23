@@ -16,6 +16,7 @@
 #                [--model sonnet] [--mcp-name NAME] [--max-turns 15]
 #                [--with-writes [--project KEY] [--space KEY]] [--reads-off]
 #                [--keys "KAN-1 KAN-2 KAN-3"]   issue keys for the lookup tasks
+#                [--epic KEY]                   epic for jira-epic
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,6 +33,7 @@ READS=1
 PROJECT=""
 SPACE=""
 KEYS=""
+EPIC=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; shift ;;
@@ -45,7 +47,8 @@ while [ $# -gt 0 ]; do
     --project) PROJECT="$2"; shift ;;
     --space) SPACE="$2"; shift ;;
     --keys) KEYS="$2"; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --epic) EPIC="$2"; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -127,7 +130,7 @@ WORK="$(mktemp -d)"   # empty cwd, so no project CLAUDE.md skews any arm
 echo "Results: $OUT"
 
 fill() { # text tag
-  printf '%s' "$1" | sed -e "s/{KEYS}/$KEY_LIST/g" -e "s/{KEY}/$FIRST_KEY/g" -e "s/{PROJECT}/$PROJECT/g" -e "s/{SPACE}/$SPACE/g" -e "s/{TAG}/$2/g"
+  printf '%s' "$1" | sed -e "s/{KEYS}/$KEY_LIST/g" -e "s/{KEY}/$FIRST_KEY/g" -e "s/{EPIC}/$EPIC/g" -e "s/{PROJECT}/$PROJECT/g" -e "s/{SPACE}/$SPACE/g" -e "s/{TAG}/$2/g"
 }
 
 run_one() { # arm task_id prompt run kind
@@ -182,6 +185,10 @@ if [ "$READS" = 1 ]; then
     case "$id" in ''|'#'*) continue ;; esac
     if [ -n "$TASKS" ]; then case " $TASKS " in *" $id "*) ;; *) continue ;; esac; fi
     case "$prompt" in *"{KEY"*) [ -n "$KEYS" ] || { echo "Skipping $id: pass --keys \"KEY-1 KEY-2\" to run it."; continue; } ;; esac
+    case "$prompt" in *"{EPIC}"*) [ -n "$EPIC" ] || { echo "Skipping $id: pass --epic KEY to run it."; continue; } ;; esac
+    case "$prompt" in *"{PROJECT}"*) [ -n "$PROJECT" ] || { echo "Skipping $id: pass --project KEY to run it."; continue; } ;; esac
+    # Same scope for every arm, so a single-project run compares like with like.
+    case "$id" in jira-mine|jira-latest|jira-transitions) [ -z "$PROJECT" ] || prompt="Only use Jira project $PROJECT. $prompt" ;; esac
     for arm in $ARMS; do
       [ "$arm" = floor ] && [ "$id" != idle ] && continue
       n=1

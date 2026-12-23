@@ -41,6 +41,27 @@ for everyday Jira or Confluence reads, quarantine that skill with `twg skills`.
 
 Or run `scripts/setup-twg-mac.sh --with-lean` on macOS.
 
+## Default project
+
+If most of your work is in one Jira project, give `twg-jira-lean` its key when it
+asks, or say "set my default Jira project to KAN". It is saved on your machine
+in `~/.config/lean-skills-for-atlassian/config`, outside the plugin folder, so
+updates keep it:
+
+```text
+jira_project=KAN
+```
+
+Lists and searches are then limited to that project and new issues go into it.
+Naming another project or saying "all projects" overrides it. Delete the file to
+be asked again.
+
+## Update check
+
+When Claude Code starts, the plugin runs `twg upgrade --check` at most once a
+day and tells you if a newer stable `twg` exists. It never upgrades by itself.
+`twg upkeep status` shows whether twg's own scheduled check is also on.
+
 ## Testing
 
 - `tests/validate-commands.sh`: read-only check that twg accepts every command and
