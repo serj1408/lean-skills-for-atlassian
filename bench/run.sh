@@ -6,12 +6,13 @@
 # tasks limited to one test project and/or space you name.
 #
 # Arms:
-#   floor  built-in tools only, no MCP, no skills: baseline for the idle task
-#   mcp    your Atlassian MCP server only; skills and Bash off
-#   skill  twg + this plugin (+ official twg skills); MCP off
+#   floor     no MCP, no plugin: baseline for the official and skill arms (idle task)
+#   mcp       your Atlassian MCP server only; skills and Bash off
+#   official  twg + Atlassian's official twg skills only; MCP off
+#   skill     twg + this plugin only; MCP off
 #
 # Usage:
-#   bench/run.sh [--runs N] [--arms "floor mcp skill"] [--tasks "idle jira-mine"]
+#   bench/run.sh [--runs N] [--arms "floor mcp official skill"] [--tasks "idle jira-mine"]
 #                [--model sonnet] [--mcp-name NAME] [--max-turns 15]
 #                [--with-writes [--project KEY] [--space KEY]] [--reads-off]
 set -euo pipefail
@@ -19,7 +20,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
 RUNS=3
-ARMS="floor mcp skill"
+ARMS="floor mcp official skill"
 TASKS=""
 MODEL=""
 MCP_NAME=""
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
     --reads-off) READS=0 ;;
     --project) PROJECT="$2"; shift ;;
     --space) SPACE="$2"; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -81,14 +82,38 @@ EOS
   echo "MCP server: $MCP_NAME (tools ${MCP_PREFIX}__*); blocked in that arm: ${MCP_BLOCK[*]}"
 esac
 
-case " $ARMS " in *" skill "*)
-  command -v twg >/dev/null || die "twg not found. Run scripts/setup-twg-mac.sh first."
-  PLUGIN_ARGS=()
-  if ! claude plugin list 2>/dev/null | grep -q 'lean-skills-for-atlassian@'; then
-    PLUGIN_ARGS=(--plugin-dir "$REPO")
-    echo "Plugin not installed; loading it from $REPO"
-  fi
+case " $ARMS " in *" official "*|*" skill "*)
+  command -v twg >/dev/null || die "twg not found. Run scripts/setup-twg-mac.sh first." ;;
 esac
+
+# The official and skill arms skip user settings, so globally installed skills and
+# plugins cannot leak between them. Each loads only its own skills.
+ISOLATE=(--setting-sources project,local --strict-mcp-config)
+
+OFFICIAL_DIR=""
+case " $ARMS " in *" official "*)
+  OFFICIAL_DIR="$(mktemp -d)"
+  mkdir -p "$OFFICIAL_DIR/.claude-plugin" "$OFFICIAL_DIR/skills"
+  printf '{"name":"twg-official","version":"0.0.0","description":"Official twg skills, for the benchmark"}\n' \
+    > "$OFFICIAL_DIR/.claude-plugin/plugin.json"
+  for root in "${TWG_SKILLS_DIR:-$HOME/.claude/skills}" "$HOME/.agents/skills"; do
+    for d in "$root"/twg*; do
+      [ -f "$d/SKILL.md" ] || continue
+      [ -e "$OFFICIAL_DIR/skills/${d##*/}" ] || cp -RL "$d" "$OFFICIAL_DIR/skills/${d##*/}"
+    done
+  done
+  [ -f "$OFFICIAL_DIR/skills/twg/SKILL.md" ] \
+    || die "Official twg skills not found. Run 'twg skills install --yes', or set TWG_SKILLS_DIR to the folder that holds them."
+  echo "Official twg skills: $(ls "$OFFICIAL_DIR/skills" | wc -l | tr -d ' ')"
+esac
+
+# Every arm uses the same model. Read the user's default, because the isolated arms skip it.
+if [ -z "$MODEL" ] && [ -f "$HOME/.claude/settings.json" ]; then
+  MODEL="$(jq -r '.model // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)"
+fi
+[ -n "$MODEL" ] && echo "Model: $MODEL"
+EFFORT=""
+[ -f "$HOME/.claude/settings.json" ] && EFFORT="$(jq -r '.effortLevel // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)"
 
 OUT="$HERE/results/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
@@ -111,18 +136,22 @@ run_one() { # arm task_id prompt run kind
   local common=(-p "$prompt" --output-format stream-json --verbose --no-session-persistence
                 --max-turns "$turns" --append-system-prompt "$guard")
   [ -n "$MODEL" ] && common+=(--model "$MODEL")
+  [ -n "$EFFORT" ] && common+=(--effort "$EFFORT")
   printf '%-6s %-17s run %s ... ' "$arm" "$id" "$n"
   case "$arm" in
     floor)
-      (cd "$WORK" && claude "${common[@]}" --strict-mcp-config --disable-slash-commands) < /dev/null > "$file" 2>"$file.err" || true ;;
+      (cd "$WORK" && claude "${common[@]}" "${ISOLATE[@]}") < /dev/null > "$file" 2>"$file.err" || true ;;
     mcp)
       (cd "$WORK" && claude "${common[@]}" --disable-slash-commands --disallowedTools "${MCP_BLOCK[@]}" \
         --allowedTools "$MCP_PREFIX") < /dev/null > "$file" 2>"$file.err" || true ;;
-    skill)
-      (cd "$WORK" && TWG_AGENT_DEFAULTS=1 claude "${common[@]}" --strict-mcp-config ${PLUGIN_ARGS[@]+"${PLUGIN_ARGS[@]}"} \
-        --allowedTools Skill Read Grep Glob "Bash(twg:*)" "Bash(jq:*)" "Bash(awk:*)" "Bash(grep:*)" \
+    official|skill)
+      local plugin="$REPO"
+      [ "$arm" = official ] && plugin="$OFFICIAL_DIR"
+      (cd "$WORK" && TWG_AGENT_DEFAULTS=1 claude "${common[@]}" "${ISOLATE[@]}" --plugin-dir "$plugin" \
+        --allowedTools Skill Read Grep Glob "Bash(twg:*)" "Bash(TWG_AGENT_DEFAULTS=1 twg:*)" "Bash(jq:*)" "Bash(awk:*)" "Bash(grep:*)" \
           "Bash(head:*)" "Bash(tail:*)" "Bash(cat:*)" "Bash(wc:*)" "Bash(sed:*)" "Bash(echo:*)" \
           "Bash(printf:*)" "Bash(ls:*)" "Bash(test:*)" "Bash(mktemp:*)") < /dev/null > "$file" 2>"$file.err" || true ;;
+    *) die "Unknown arm: $arm" ;;
   esac
   jq -r --arg arm "$arm" --arg srv "$MCP_NAME" '
     select(.type=="system" and .subtype=="init") as $i
@@ -130,8 +159,13 @@ run_one() { # arm task_id prompt run kind
         | if $s=="connected" then empty
           else "WARN mcp server \"\($srv)\" status: \($s); servers this run saw: \([$i.mcp_servers[]? | "\(.name) (\(.status))"] | join(", ") | if . == "" then "none" else . end)" end
       elif $arm=="skill" then
-        if ([$i.skills[]? | tostring | select(test("twg-jira-lean"))] | length) > 0 then empty
-        else "WARN twg-jira-lean skill not loaded" end
+        if ([$i.skills[]? | tostring | select(test("twg-jira-lean"))] | length) == 0 then "WARN twg-jira-lean skill not loaded"
+        elif ([$i.skills[]? | tostring | select(test("(^|:)twg(-jira)?$"))] | length) > 0 then "WARN official twg skills leaked into the skill arm"
+        else empty end
+      elif $arm=="official" then
+        if ([$i.skills[]? | tostring | select(test("(^|:)twg$"))] | length) == 0 then "WARN official twg skill not loaded"
+        elif ([$i.skills[]? | tostring | select(test("-lean$"))] | length) > 0 then "WARN lean skills leaked into the official arm"
+        else empty end
       else empty end' "$file" 2>/dev/null | head -1 | tr '\n' ' '
   jq -r 'select(.type=="result") | "\(.usage.input_tokens + .usage.cache_creation_input_tokens + .usage.cache_read_input_tokens) in / \(.usage.output_tokens) out, $\(.total_cost_usd*1000|round/1000), \(.num_turns) turns\(if .is_error then ", ERROR" else "" end)"' "$file" 2>/dev/null || true
   grep -q '"type":"result"' "$file" || echo "no result (see $file.err)"
@@ -174,4 +208,5 @@ if [ "$WITH_WRITES" = 1 ]; then
 fi
 
 rmdir "$WORK" 2>/dev/null || true
+[ -n "$OFFICIAL_DIR" ] && rm -rf "$OFFICIAL_DIR"
 "$HERE/summarize.sh" "$OUT"

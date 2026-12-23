@@ -5,16 +5,18 @@ Runs the same read-only Jira and Confluence prompts through headless Claude Code
 
 | Arm | What Claude Code has |
 |---|---|
-| `floor` | Built-in tools only. No MCP servers, no skills. Baseline for the `idle` task. |
+| `floor` | No MCP servers, no plugin. Baseline for `official` and `skill` on the `idle` task. |
 | `mcp` | Your Atlassian MCP server only. Skills, Bash and your other MCP servers are off. |
-| `skill` | twg, this plugin and any other installed skills (the official twg skills included). MCP is off. |
+| `official` | twg and Atlassian's official twg skills only. MCP is off. |
+| `skill` | twg and this plugin only. MCP is off. |
 
 Prompts are in `tasks.tsv`. `idle` ("Reply OK") measures what each setup costs
 before any work: tool schemas, server instructions and skill descriptions.
 
 ## Before you run it
 
-1. twg signed in, with this plugin installed: `scripts/setup-twg-mac.sh --with-lean`.
+1. twg signed in, with the official twg skills installed: `scripts/setup-twg-mac.sh`
+   (or `twg skills install --yes`). This plugin is loaded from the repo checkout.
 2. Atlassian MCP v2 added to Claude Code itself and signed in. The claude.ai
    Atlassian connector may not load in headless `claude -p` runs, so add the
    server directly:
@@ -37,12 +39,12 @@ bench/run.sh
 ```
 
 Defaults: 3 runs per task and arm, all tasks, your default model, 15 turns max.
-That is 39 runs. The `idle` runs are cheap, the others make real Atlassian calls.
+That is 57 runs. The `idle` runs are cheap, the others make real Atlassian calls.
 Options:
 
 ```bash
 bench/run.sh --runs 5 --model sonnet
-bench/run.sh --tasks "idle jira-mine" --arms "mcp skill"
+bench/run.sh --tasks "idle jira-mine" --arms "mcp official skill"
 bench/run.sh --mcp-name atlassian   # if auto-detect picks the wrong server
 ```
 
@@ -95,6 +97,9 @@ Confluence data):
 - Other MCP servers are blocked in the `mcp` arm by tool name; they still start,
   and their server instructions may still be in context. If your other servers
   are large, remove them for the run or note the `idle` difference.
-- The `skill` arm also carries your other installed skills and plugins. The
-  `idle` row shows how much that adds.
+- `official`, `skill` and `floor` skip your user settings, so your other skills,
+  plugins and hooks are not loaded. `mcp` keeps them (your MCP server is defined
+  there), with all skills disabled, including Claude Code's built-in ones, which
+  the other setups carry. Compare `official` and `skill` with `floor` to see
+  what each plugin adds.
 - "Most recent" issues and pages can change between runs if you keep working.
