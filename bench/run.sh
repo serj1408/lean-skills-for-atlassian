@@ -8,15 +8,17 @@
 # Arms:
 #   floor     no MCP, no plugin: baseline for the official and skill arms (idle task)
 #   mcp       your Atlassian MCP server only; skills and Bash off
+#   mcp-tuned same as mcp, plus the instructions in bench/mcp-tuned.md (opt-in, needs --site)
 #   official  twg + Atlassian's official twg skills only; MCP off
 #   skill     twg + this plugin only; MCP off
 #
 # Usage:
-#   bench/run.sh [--runs N] [--arms "floor mcp official skill"] [--tasks "idle jira-mine"]
+#   bench/run.sh [--runs N] [--arms "floor mcp mcp-tuned official skill"] [--tasks "idle jira-mine"]
 #                [--model sonnet] [--mcp-name NAME] [--max-turns 15]
 #                [--with-writes [--project KEY] [--space KEY]] [--reads-off]
 #                [--keys "KAN-1 KAN-2 KAN-3"]   issue keys for the lookup tasks
 #                [--epic KEY]                   epic for jira-epic
+#                [--site your-site.atlassian.net]  site for the mcp-tuned arm
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,6 +36,7 @@ PROJECT=""
 SPACE=""
 KEYS=""
 EPIC=""
+SITE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; shift ;;
@@ -48,7 +51,8 @@ while [ $# -gt 0 ]; do
     --space) SPACE="$2"; shift ;;
     --keys) KEYS="$2"; shift ;;
     --epic) EPIC="$2"; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --site) SITE="$2"; shift ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -69,7 +73,15 @@ KEYS="$(printf '%s' "$KEYS" | tr ',' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')"
 FIRST_KEY="${KEYS%% *}"
 KEY_LIST="$(printf '%s' "$KEYS" | sed 's/ /, /g')"
 
-case " $ARMS " in *" mcp "*)
+TUNED=""
+case " $ARMS " in *" mcp-tuned "*)
+  SITE="${SITE#https://}"; SITE="${SITE%%/*}"
+  [ -n "$SITE" ] || die "The mcp-tuned arm needs --site your-site.atlassian.net."
+  DROP=""; [ -n "$PROJECT" ] || DROP='s/Default Jira project: {PROJECT}\. //'
+  TUNED="$(sed -e "$DROP" -e "s/{SITE}/$SITE/g" -e "s/{PROJECT}/$PROJECT/g" "$HERE/mcp-tuned.md")" ;;
+esac
+
+case " $ARMS " in *" mcp "*|*" mcp-tuned "*)
   echo "Reading your MCP servers (claude mcp list)..."
   SERVERS="$(claude mcp list 2>/dev/null | grep -E '^[^ ].*: ' | sed 's/: .*//' || true)"
   if [ -z "$MCP_NAME" ]; then
@@ -81,7 +93,7 @@ case " $ARMS " in *" mcp "*)
   esac
   prefix() { printf 'mcp__%s' "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9_-]/_/g')"; }
   MCP_PREFIX="$(prefix "$MCP_NAME")"
-  # Keep every other MCP server out of the mcp arm so only Atlassian counts.
+  # Keep every other MCP server out of the MCP arms so only Atlassian counts.
   MCP_BLOCK=(Bash)
   while IFS= read -r srv; do
     [ -n "$srv" ] && [ "$srv" != "$MCP_NAME" ] && MCP_BLOCK+=("$(prefix "$srv")")
@@ -137,20 +149,23 @@ run_one() { # arm task_id prompt run kind
   local arm="$1" id="$2" prompt="$3" n="$4" kind="${5:-read}" file guard turns tag
   file="$OUT/$arm.$id.$n.jsonl"
   if [ "$kind" = write ]; then
-    tag="bench${STAMP}${arm}${n}"
+    tag="bench${STAMP}${arm//-/}${n}"   # no hyphen: Jira text search would split the tag
     prompt="$(fill "$prompt" "$tag")"; guard="$(fill "$WRITE_GUARD" "$tag")"; turns="$WRITE_MAX_TURNS"
   else
     prompt="$(fill "$prompt" "")"; guard="$READ_GUARD"; turns="$MAX_TURNS"
   fi
+  [ "$arm" = mcp-tuned ] && guard="$guard
+
+$TUNED"
   local common=(-p "$prompt" --output-format stream-json --verbose --no-session-persistence
                 --max-turns "$turns" --append-system-prompt "$guard")
   [ -n "$MODEL" ] && common+=(--model "$MODEL")
   [ -n "$EFFORT" ] && common+=(--effort "$EFFORT")
-  printf '%-6s %-17s run %s ... ' "$arm" "$id" "$n"
+  printf '%-9s %-17s run %s ... ' "$arm" "$id" "$n"
   case "$arm" in
     floor)
       (cd "$WORK" && claude "${common[@]}" "${ISOLATE[@]}") < /dev/null > "$file" 2>"$file.err" || true ;;
-    mcp)
+    mcp|mcp-tuned)
       (cd "$WORK" && claude "${common[@]}" --disable-slash-commands --disallowedTools "${MCP_BLOCK[@]}" \
         --allowedTools "$MCP_PREFIX") < /dev/null > "$file" 2>"$file.err" || true ;;
     official|skill)
@@ -164,7 +179,7 @@ run_one() { # arm task_id prompt run kind
   esac
   jq -r --arg arm "$arm" --arg srv "$MCP_NAME" '
     select(.type=="system" and .subtype=="init") as $i
-    | if $arm=="mcp" then ([$i.mcp_servers[]? | select(.name==$srv) | .status] | first // "missing") as $s
+    | if ($arm=="mcp" or $arm=="mcp-tuned") then ([$i.mcp_servers[]? | select(.name==$srv) | .status] | first // "missing") as $s
         | if $s=="connected" then empty
           else "WARN mcp server \"\($srv)\" status: \($s); servers this run saw: \([$i.mcp_servers[]? | "\(.name) (\(.status))"] | join(", ") | if . == "" then "none" else . end)" end
       elif $arm=="skill" then
