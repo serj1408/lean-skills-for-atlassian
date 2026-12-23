@@ -5,3 +5,5 @@ jira-latest	Take the Jira issue assigned to me that was updated most recently. S
 jira-transitions	Which status transitions are available for my most recently updated Jira issue? Do not change anything.
 conf-recent	List the 10 Confluence pages I edited most recently: title, space, last modified.
 conf-section	Open the Confluence page I edited most recently and give me the text of its first section.
+jira-get	Show me Jira issue {KEY}: summary, status, assignee and description.
+jira-get-many	List these Jira issues with key, status, assignee and summary: {KEYS}.

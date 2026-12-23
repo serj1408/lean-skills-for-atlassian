@@ -28,6 +28,12 @@ twg jira workitem query --jql 'assignee = currentUser() AND statusCategory != Do
 Any JQL: same command, your JQL, the fields you need. Words but no exact
 conditions: `twg jira workitem search "<words>" --limit 10 -o json --output-summary none`.
 
+A list of known issues, one line each (all keys in one call, no descriptions):
+
+```bash
+twg jira workitem get <KEY> [<KEY>...] --fields summary,status,assignee -o json --output-summary none | jq -r '.data | (if type == "array" then . else [.items[] | if .ok == false then {key: .input, summary: "ERROR: \(.error.message // .error)"} else .data end] end)[] | "\(.key)\t\(.status.name? // .status // "")\t\(.assignee.displayName? // .assignee // "unassigned")\t\(.summary // "")"'
+```
+
 One or more known issues with description and last comments (all keys in one call):
 
 ```bash
@@ -50,6 +56,10 @@ twg jira workitem query --jql 'assignee = currentUser() ORDER BY updated DESC' -
 
 For transitions on that issue, take the key from the first line and use the recipe below.
 
+If nothing is assigned and the user said "my issue" (not "assigned to me"), run
+the same command once more with `assignee = currentUser() OR reporter = currentUser()`
+and say that you used an issue they reported.
+
 Available transitions (lists only, changes nothing):
 
 ```bash
@@ -59,7 +69,8 @@ twg jira workitem transition --id <KEY> -o json --output-summary none | jq -r '[
 ## Rules
 
 - **Empty result:** zero rows is an answer. Report it and stop. Do not widen the
-  JQL, guess account IDs, or search other projects unless the user asks.
+  JQL, guess account IDs, or search other projects unless the user asks. The one
+  exception is the reported-issue fallback above.
 - **Failure:** keep stderr and the exit code visible; never report a failed call
   as "no results". Auth or permission errors end the task. For a rejected flag,
   run `twg help describe "<exact command>"` once, retry once, then report.
