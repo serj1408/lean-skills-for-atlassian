@@ -7,6 +7,7 @@ Runs the same read-only Jira and Confluence prompts through headless Claude Code
 |---|---|
 | `floor` | No MCP servers, no plugin. Baseline for `official` and `skill` on the `idle` task. |
 | `mcp` | Your Atlassian MCP server only. Skills, Bash and your other MCP servers are off. |
+| `mcp-tuned` | Same as `mcp`, plus the short instructions in `mcp-tuned.md`. Opt-in, needs `--site`. |
 | `official` | twg and Atlassian's official twg skills only. MCP is off. |
 | `skill` | twg and this plugin only. MCP is off. |
 
@@ -52,6 +53,20 @@ bench/run.sh --mcp-name atlassian   # if auto-detect picks the wrong server
 
 `--project KAN` also limits `jira-mine`, `jira-latest` and `jira-transitions`
 to that project, in every arm.
+
+### Tuned MCP
+
+Shows how much of the gap to `mcp` a few lines of instructions close, without
+this plugin:
+
+```bash
+bench/run.sh --arms "mcp mcp-tuned skill" --site your-site.atlassian.net --project KAN
+```
+
+`mcp-tuned.md` is added to the system prompt, with your site and project filled
+in. In normal use the same text would go in `CLAUDE.md` or `AGENTS.md`. Both MCP
+arms load your user settings, so keep Atlassian instructions out of
+`~/.claude/CLAUDE.md` during a run, or the plain `mcp` arm gets them too.
 
 ### Filtered lists
 
