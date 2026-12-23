@@ -15,8 +15,9 @@ before any work: tool schemas, server instructions and skill descriptions.
 ## Before you run it
 
 1. twg signed in, with this plugin installed: `scripts/setup-twg-mac.sh --with-lean`.
-2. Atlassian MCP v2 in Claude Code, signed in. Either the claude.ai Atlassian
-   connector (reinstalled from its listing if you had the v1 one) or:
+2. Atlassian MCP v2 added to Claude Code itself and signed in. The claude.ai
+   Atlassian connector may not load in headless `claude -p` runs, so add the
+   server directly:
    ```bash
    claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp
    claude mcp login atlassian
@@ -42,7 +43,7 @@ Options:
 ```bash
 bench/run.sh --runs 5 --model sonnet
 bench/run.sh --tasks "idle jira-mine" --arms "mcp skill"
-bench/run.sh --mcp-name "claude.ai Atlassian"   # if auto-detect picks the wrong server
+bench/run.sh --mcp-name atlassian   # if auto-detect picks the wrong server
 ```
 
 ### Write tasks (opt-in)

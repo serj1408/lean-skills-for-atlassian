@@ -66,6 +66,9 @@ case " $ARMS " in *" mcp "*)
     MCP_NAME="$(printf '%s\n' "$SERVERS" | grep -i atlassian | head -1 || true)"
     [ -n "$MCP_NAME" ] || die "No Atlassian MCP server found in 'claude mcp list'. Add one, sign in via /mcp, or pass --mcp-name."
   fi
+  case "$MCP_NAME" in "claude.ai "*)
+    echo "WARN: claude.ai connectors may not load in headless 'claude -p' runs. If runs warn 'missing', add the server with 'claude mcp add' (see bench/README.md) and pass --mcp-name atlassian." ;;
+  esac
   prefix() { printf 'mcp__%s' "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9_-]/_/g')"; }
   MCP_PREFIX="$(prefix "$MCP_NAME")"
   # Keep every other MCP server out of the mcp arm so only Atlassian counts.
@@ -124,7 +127,8 @@ run_one() { # arm task_id prompt run kind
   jq -r --arg arm "$arm" --arg srv "$MCP_NAME" '
     select(.type=="system" and .subtype=="init") as $i
     | if $arm=="mcp" then ([$i.mcp_servers[]? | select(.name==$srv) | .status] | first // "missing") as $s
-        | if $s=="connected" then empty else "WARN mcp server status: \($s)" end
+        | if $s=="connected" then empty
+          else "WARN mcp server \"\($srv)\" status: \($s); servers this run saw: \([$i.mcp_servers[]? | "\(.name) (\(.status))"] | join(", ") | if . == "" then "none" else . end)" end
       elif $arm=="skill" then
         if ([$i.skills[]? | tostring | select(test("twg-jira-lean"))] | length) > 0 then empty
         else "WARN twg-jira-lean skill not loaded" end
