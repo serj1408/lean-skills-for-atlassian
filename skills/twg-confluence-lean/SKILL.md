@@ -21,7 +21,8 @@ other twg skills. Never `cat` a twg output file.
 My recent pages (lists come from CQL alone, no bodies):
 
 ```bash
-twg confluence search query --cql 'type = page AND contributor = currentUser() ORDER BY lastmodified DESC' --limit 10 -o json --output-summary none | jq -r '(.data.results? // .data.items? // null) as $r
+twg confluence search query --cql 'type = page AND contributor = currentUser() ORDER BY lastmodified DESC' --limit 10 -o json --output-summary none | jq -r 'if .ok == false then error(.error.message // "twg failed") else . end
+  | (.data.results? // .data.items? // null) as $r
   | if ($r | type) == "array" then $r[] | (.content // .) as $c
       | [$c.id, ($c.title // .title), ($c.space.key? // .space.key? // $c.spaceKey // .resultGlobalContainer.title? // ""), (.lastModified // $c.version.when // "")]
     else [.. | objects | select(has("id") and has("title"))] | unique_by(.id)[]
@@ -53,7 +54,7 @@ for a term use `grep -n -C 3 '<term>'`; for the whole page drop `awk` and keep
 Comments on a page:
 
 ```bash
-twg confluence content comments list --id <ID> --body-format md --limit 10 -o json --output-summary none | jq -r '[.. | objects | select(has("body"))][] | "\(.author.displayName // .version.by.displayName // "?"): \(.body.value? // .body | tostring | .[:400])"'
+twg confluence content comments list --id <ID> --body-format md --limit 10 -o json --output-summary none | jq -r 'if .ok == false then error(.error.message // "twg failed") elif .data.ok? == false then error(.data.guidance // .data.reason) else . end | [.. | objects | select(has("body"))][] | "\(.author.displayName // .version.by.displayName // "?"): \(.body.value? // .body | tostring | .[:400])"'
 ```
 
 Fuzzy topic, location unknown: `twg rovo search "<topic>" --app confluence --limit 10`,
@@ -63,7 +64,9 @@ then read the chosen page with the recipe above.
 
 - **Empty result:** zero rows is an answer. Report it and stop. Do not widen the
   CQL or search other spaces unless the user asks.
-- **Failure:** keep stderr and the exit code visible; never report a failed call
+- **Failure:** run recipes exactly as written, without `echo $?`, `PIPESTATUS` or
+  other additions: permission checks can reject them, and a failure already shows
+  as an error. Keep stderr visible; never report a failed call
   as "no results". Auth or permission errors end the task. For a rejected flag,
   run `twg help describe "<exact command>"` once, retry once, then report.
 - **Size:** at most 25 results per search. Read full bodies only for the pages

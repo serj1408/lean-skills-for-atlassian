@@ -204,7 +204,7 @@ recipe "recipe: my open issues" "$JS" '.data.issues[] |' \
 recipe "recipe: latest issue with comments" "$JS" 'No issues assigned' \
   jira workitem query --jql 'assignee = currentUser() ORDER BY updated DESC' --fields summary,status,description,comment --limit 1 "${J[@]}"
 if [ -n "$KEY" ]; then
-  recipe "recipe: list issues by key" "$JS" '"unassigned"' jira workitem get "$KEY" ${KEY2:+"$KEY2"} --fields summary,status,assignee "${J[@]}"
+  recipe "recipe: list issues by key" "$JS" '{key: .input' jira workitem get "$KEY" ${KEY2:+"$KEY2"} --fields summary,status,assignee "${J[@]}"
   recipe "recipe: get with comments (ADF)" "$JS" 'def adf' jira workitem get "$KEY" --comments "${J[@]}"
   if [ "$WITH_TRANSITIONS" = 1 ]; then
     recipe "recipe: transitions" "$JS" 'has("to")' jira workitem transition --id "$KEY" "${J[@]}"

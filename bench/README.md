@@ -48,6 +48,15 @@ bench/run.sh --tasks "idle jira-mine" --arms "mcp official skill"
 bench/run.sh --mcp-name atlassian   # if auto-detect picks the wrong server
 ```
 
+### One project
+
+`--project KAN` also limits `jira-mine`, `jira-latest` and `jira-transitions`
+to that project, in every arm.
+
+### Filtered lists
+
+`jira-filter` needs `--project`; `jira-epic` needs `--epic KEY`.
+
 ### Lookup by key
 
 ```bash
@@ -65,8 +74,12 @@ bench/run.sh --with-writes --project KAN --space TEST --reads-off
 
 Adds two tasks from `tasks-write.tsv`, run in each arm:
 
-- `jira-create`: create a Task and leave it. Each run leaves one issue behind,
-  listed at the end for you to delete.
+- `jira-create`: create a Task and leave it. Issues still there at the end are
+  listed for you to delete.
+- `jira-update`, `jira-transition`: add a label and a comment, and move that same
+  Task to In Progress.
+- `jira-delete`: delete the Task that `jira-create` made for the same arm and
+  run. Run both in one call: `--tasks "jira-create jira-update jira-transition jira-delete"`.
 - `jira-crud`: create a Task, rename it, comment, transition it, delete it.
 - `conf-crud`: create a page, append a paragraph, add a comment, trash it.
 

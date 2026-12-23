@@ -7,3 +7,5 @@ conf-recent	List the 10 Confluence pages I edited most recently: title, space, l
 conf-section	Open the Confluence page I edited most recently and give me the text of its first section.
 jira-get	Show me Jira issue {KEY}: summary, status, assignee and description.
 jira-get-many	List these Jira issues with key, status, assignee and summary: {KEYS}.
+jira-filter	In Jira project {PROJECT}, list the issues in status To Do: key, status, assignee, summary. At most 20.
+jira-epic	List the Jira issues under epic {EPIC}: key, status, assignee, summary. At most 20.
