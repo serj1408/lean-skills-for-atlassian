@@ -15,6 +15,7 @@
 #   bench/run.sh [--runs N] [--arms "floor mcp official skill"] [--tasks "idle jira-mine"]
 #                [--model sonnet] [--mcp-name NAME] [--max-turns 15]
 #                [--with-writes [--project KEY] [--space KEY]] [--reads-off]
+#                [--keys "KAN-1 KAN-2 KAN-3"]   issue keys for the lookup tasks
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,6 +31,7 @@ WITH_WRITES=0
 READS=1
 PROJECT=""
 SPACE=""
+KEYS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; shift ;;
@@ -42,7 +44,8 @@ while [ $# -gt 0 ]; do
     --reads-off) READS=0 ;;
     --project) PROJECT="$2"; shift ;;
     --space) SPACE="$2"; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    --keys) KEYS="$2"; shift ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -59,6 +62,9 @@ if [ "$WITH_WRITES" = 1 ]; then
   echo "Write tasks will create, change and delete items titled bench<timestamp>... in: ${PROJECT:+project $PROJECT} ${SPACE:+space $SPACE}"
 fi
 STAMP="$(date +%Y%m%d%H%M%S)"
+KEYS="$(printf '%s' "$KEYS" | tr ',' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')"
+FIRST_KEY="${KEYS%% *}"
+KEY_LIST="$(printf '%s' "$KEYS" | sed 's/ /, /g')"
 
 case " $ARMS " in *" mcp "*)
   echo "Reading your MCP servers (claude mcp list)..."
@@ -121,7 +127,7 @@ WORK="$(mktemp -d)"   # empty cwd, so no project CLAUDE.md skews any arm
 echo "Results: $OUT"
 
 fill() { # text tag
-  printf '%s' "$1" | sed -e "s/{PROJECT}/$PROJECT/g" -e "s/{SPACE}/$SPACE/g" -e "s/{TAG}/$2/g"
+  printf '%s' "$1" | sed -e "s/{KEYS}/$KEY_LIST/g" -e "s/{KEY}/$FIRST_KEY/g" -e "s/{PROJECT}/$PROJECT/g" -e "s/{SPACE}/$SPACE/g" -e "s/{TAG}/$2/g"
 }
 
 run_one() { # arm task_id prompt run kind
@@ -131,7 +137,7 @@ run_one() { # arm task_id prompt run kind
     tag="bench${STAMP}${arm}${n}"
     prompt="$(fill "$prompt" "$tag")"; guard="$(fill "$WRITE_GUARD" "$tag")"; turns="$WRITE_MAX_TURNS"
   else
-    guard="$READ_GUARD"; turns="$MAX_TURNS"
+    prompt="$(fill "$prompt" "")"; guard="$READ_GUARD"; turns="$MAX_TURNS"
   fi
   local common=(-p "$prompt" --output-format stream-json --verbose --no-session-persistence
                 --max-turns "$turns" --append-system-prompt "$guard")
@@ -175,6 +181,7 @@ if [ "$READS" = 1 ]; then
   while IFS="$(printf '\t')" read -r id prompt; do
     case "$id" in ''|'#'*) continue ;; esac
     if [ -n "$TASKS" ]; then case " $TASKS " in *" $id "*) ;; *) continue ;; esac; fi
+    case "$prompt" in *"{KEY"*) [ -n "$KEYS" ] || { echo "Skipping $id: pass --keys \"KEY-1 KEY-2\" to run it."; continue; } ;; esac
     for arm in $ARMS; do
       [ "$arm" = floor ] && [ "$id" != idle ] && continue
       n=1

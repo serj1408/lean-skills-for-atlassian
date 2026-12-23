@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "lean-skills-for-atlassian",
   "displayName": "Lean Skills for Atlassian",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Token-lean, self-contained agent skills for Jira and Confluence through the Teamwork Graph CLI (twg): one-call recipes that print only the lines the answer needs, stop-on-empty rules, and single-shot writes with verification. Community project, not affiliated with or endorsed by Atlassian. Requires twg installed and signed in.",
   "author": {
     "name": "Sergey Abramov",

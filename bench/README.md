@@ -48,6 +48,15 @@ bench/run.sh --tasks "idle jira-mine" --arms "mcp official skill"
 bench/run.sh --mcp-name atlassian   # if auto-detect picks the wrong server
 ```
 
+### Lookup by key
+
+```bash
+bench/run.sh --keys "KAN-1 KAN-2 KAN-3"
+```
+
+`jira-get` shows the first key; `jira-get-many` lists all of them. Without
+`--keys` both tasks are skipped.
+
 ### Write tasks (opt-in)
 
 ```bash
@@ -56,6 +65,8 @@ bench/run.sh --with-writes --project KAN --space TEST --reads-off
 
 Adds two tasks from `tasks-write.tsv`, run in each arm:
 
+- `jira-create`: create a Task and leave it. Each run leaves one issue behind,
+  listed at the end for you to delete.
 - `jira-crud`: create a Task, rename it, comment, transition it, delete it.
 - `conf-crud`: create a page, append a paragraph, add a comment, trash it.
 

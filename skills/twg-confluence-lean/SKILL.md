@@ -18,7 +18,7 @@ other twg skills. Never `cat` a twg output file.
 
 ## Recipes
 
-Pages I edited most recently (lists come from CQL alone, no bodies):
+My recent pages (lists come from CQL alone, no bodies):
 
 ```bash
 twg confluence search query --cql 'type = page AND contributor = currentUser() ORDER BY lastmodified DESC' --limit 10 -o json --output-summary none | jq -r '(.data.results? // .data.items? // null) as $r
@@ -26,8 +26,12 @@ twg confluence search query --cql 'type = page AND contributor = currentUser() O
       | [$c.id, ($c.title // .title), ($c.space.key? // .space.key? // $c.spaceKey // .resultGlobalContainer.title? // ""), (.lastModified // $c.version.when // "")]
     else [.. | objects | select(has("id") and has("title"))] | unique_by(.id)[]
       | [.id, .title, (.space.key? // (.space | strings) // .spaceKey // ""), (.lastModified // .version.when // "")] end
-  | map(. // "" | tostring) | "\(.[0])\t\(.[1])\t\(.[2])\t\(.[3][:10])"'
+  | map(. // "" | tostring) | "\(.[0])\t\(.[1])\t\(.[2])\t\(.[3])"'
 ```
+
+The last column is the page's last change **by anyone**, and `contributor` matches
+pages you created or edited. Say both when the user asks what *they* edited, and
+show the times. Do not fetch version history unless they ask who edited last.
 
 Other filters use the same command. CQL shapes:
 `space = "ENG" AND type = page ORDER BY lastmodified DESC`,
